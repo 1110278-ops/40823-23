@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>貪吃蛇遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #1a202c; /* Dark background */
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .game-container {
+            background-color: #2d3748; /* Slightly lighter dark card */
+            border: 4px solid #4a5568;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.25);
+            padding: 20px;
+            max-width: 95vw;
+            width: 450px;
+        }
+        #gameCanvas {
+            display: block;
+            background-color: #0d121c; /* Canvas background */
+            border: 3px solid #63b3ed; /* Neon blue border */
+            border-radius: 8px;
+            margin-bottom: 20px;
+            touch-action: none; /* Disable default touch actions for game control */
+        }
+        .game-info {
+            color: #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 15px;
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+        .btn {
+            padding: 10px 20px;
+            font-weight: 700;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 4px #1c4532;
+            background-color: #38a169; /* Green */
+            color: white;
+            border-bottom: 4px solid #1c4532;
+        }
+        .btn:hover {
+            background-color: #2f855a;
+        }
+        .btn:active {
+            box-shadow: 0 1px #1c4532;
+            transform: translateY(3px);
+        }
+        .message-box {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        .message-content {
+            background-color: #1a202c;
+            color: #e2e8f0;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            max-width: 80%;
+            border: 3px solid #e53e3e;
+        }
+        .message-content h2 {
+            font-size: 2rem;
+            margin-bottom: 10px;
+            color: #e53e3e;
+        }
+        .message-content p {
+            margin-bottom: 20px;
+            font-size: 1.2rem;
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <h1 class="text-3xl font-bold text-center mb-4 text-white">貪吃蛇</h1>
+
+    <!-- Game Information -->
+    <div class="game-info">
+        <div id="scoreDisplay">分數: 0</div>
+        <div id="statusDisplay">點擊開始</div>
+    </div>
+
+    <!-- Canvas -->
+    <canvas id="gameCanvas" width="400" height="400"></canvas>
+
+    <!-- Controls and Actions -->
+    <div class="flex justify-center space-x-4 mb-4">
+        <button id="startButton" class="btn bg-blue-500 hover:bg-blue-600 shadow-blue-800 border-blue-800">開始遊戲</button>
+        <button id="resetButton" class="btn bg-red-500 hover:bg-red-600 shadow-red-800 border-red-800" style="display: none;">重新開始</button>
+    </div>
+
+    <!-- Instructions -->
+    <div class="mt-4 p-4 bg-gray-700 rounded-lg text-white text-sm">
+        <p class="font-bold mb-1">控制方式：</p>
+        <p>鍵盤：使用方向鍵 (↑ ↓ ← →) 或 WASD</p>
+        <p>手機：在遊戲區域上滑動 (Swipe)</p>
+        <p class="mt-2 text-yellow-300">目標：吃到紅色食物，避開牆壁和自己的身體！</p>
+    </div>
+
+    <!-- Game Over Message Box -->
+    <div id="messageBox" class="message-box">
+        <div class="message-content">
+            <h2 id="messageTitle"></h2>
+            <p id="messageText"></p>
+            <button onclick="hideMessage(); resetGame();" class="btn bg-blue-500 hover:bg-blue-600 shadow-blue-800 border-blue-800">重新開始</button>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    // --- Configuration and Initialization ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const statusDisplay = document.getElementById('statusDisplay');
+    const startButton = document.getElementById('startButton');
+    const resetButton = document.getElementById('resetButton');
+    const messageBox = document.getElementById('messageBox');
+    const messageTitle = document.getElementById('messageTitle');
+    const messageText = document.getElementById('messageText');
+
+    const TILE_SIZE = 20; // Size of each grid tile in pixels
+    const GRID_COUNT = canvas.width / TILE_SIZE; // 400 / 20 = 20x20 grid
+    let gameLoopInterval;
+    let gameSpeed = 150; // Initial speed in milliseconds (lower is faster)
+
+    // Game state
+    let snake;
+    let food;
+    let score;
+    let gameState = 'stopped'; // 'stopped', 'playing', 'gameover'
+    let nextDirection; // Buffer for next direction input
+
+    // --- Game Objects ---
+
+    function createSnake() {
+        return [
+            { x: 10, y: 10 }, // Head
+            { x: 9, y: 10 },
+            { x: 8, y: 10 }
+        ];
+    }
+
+    function createFood() {
+        let newFood;
+        do {
+            newFood = {
+                x: Math.floor(Math.random() * GRID_COUNT),
+                y: Math.floor(Math.random() * GRID_COUNT)
+            };
+        } while (snake.some(segment => segment.x === newFood.x && segment.y === newFood.y));
+        return newFood;
+    }
+
+    function initializeGame() {
+        snake = createSnake();
+        food = createFood();
+        score = 0;
+        gameSpeed = 150; // Reset speed
+        nextDirection = { x: 1, y: 0 }; // Initial movement is right
+        scoreDisplay.textContent = `分數: ${score}`;
+        statusDisplay.textContent = '點擊開始';
+        drawGame();
+    }
+
+    // --- Drawing Functions (Improved) ---
+
+    function drawSegment(x, y, color, isHead = false, direction = { x: 0, y: 0 }) {
+        const size = TILE_SIZE;
+        const padding = 1; // Visual separation
+
+        ctx.fillStyle = color;
+        // Draw the segment slightly smaller for a "blocky but separate" look
+        ctx.fillRect(x * size + padding, y * size + padding, size - padding * 2, size - padding * 2);
+
+        if (isHead) {
+            // Draw simple eyes on the snake head
+            ctx.fillStyle = '#1a202c'; // Dark color for eyes
+            const eyeSize = size * 0.15;
+
+            // Positioning for eyes based on direction
+            let eye1X, eye1Y, eye2X, eye2Y;
+            const base_x = x * size;
+            const base_y = y * size;
+
+            if (direction.x === 1) { // Right
+                eye1X = base_x + size * 0.7; eye1Y = base_y + size * 0.3;
+                eye2X = base_x + size * 0.7; eye2Y = base_y + size * 0.7;
+            } else if (direction.x === -1) { // Left
+                eye1X = base_x + size * 0.3; eye1Y = base_y + size * 0.3;
+                eye2X = base_x + size * 0.3; eye2Y = base_y + size * 0.7;
+            } else if (direction.y === -1) { // Up
+                eye1X = base_x + size * 0.3; eye1Y = base_y + size * 0.3;
+                eye2X = base_x + size * 0.7; eye2Y = base_y + size * 0.3;
+            } else { // Down (direction.y === 1)
+                eye1X = base_x + size * 0.3; eye1Y = base_y + size * 0.7;
+                eye2X = base_x + size * 0.7; eye2Y = base_y + size * 0.7;
+            }
+
+            // Draw Eyes
+            ctx.beginPath();
+            ctx.arc(eye1X, eye1Y, eyeSize, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(eye2X, eye2Y, eyeSize, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function drawSnake() {
+        const currentDirection = nextDirection;
+        snake.forEach((segment, index) => {
+            if (index === 0) {
+                // Head: Darker green with eyes
+                drawSegment(segment.x, segment.y, '#38a169', true, currentDirection); 
+            } else {
+                // Body: Lighter green
+                drawSegment(segment.x, segment.y, '#68d391'); 
+            }
+        });
+    }
+
+    function drawFood() {
+        // Draw food as a stylized apple (red circle with a stem)
+        const size = TILE_SIZE;
+        const radius = size * 0.4;
+        const centerX = food.x * size + size / 2;
+        const centerY = food.y * size + size / 2;
+
+        // Draw main apple/food body
+        ctx.fillStyle = '#fc8181'; // Lighter red/pink
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw stem (brown rectangle)
+        ctx.fillStyle = '#65743a'; // Darker green/brown for stem
+        ctx.fillRect(centerX - 1, centerY - radius - 2, 2, 4);
+    }
+
+
+    function drawGame() {
+        // Clear the canvas area
+        ctx.fillStyle = '#0d121c'; // Canvas background color
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (gameState === 'stopped') {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.font = '24px "Noto Sans TC"';
+            ctx.textAlign = 'center';
+            ctx.fillText('準備好了嗎？', canvas.width / 2, canvas.height / 2);
+        }
+
+        drawFood();
+        drawSnake();
+    }
+
+    // --- Game Logic ---
+
+    function moveSnake() {
+        const head = snake[0];
+
+        // Create the new head position based on the current direction (nextDirection buffer)
+        const newHead = {
+            x: head.x + nextDirection.x,
+            y: head.y + nextDirection.y
+        };
+
+        // 1. Check for Collision (Wall or Self)
+        if (checkCollision(newHead)) {
+            gameOver();
+            return;
+        }
+
+        // Add new head to the beginning of the snake array
+        snake.unshift(newHead);
+
+        // 2. Check for Food
+        if (newHead.x === food.x && newHead.y === food.y) {
+            score++;
+            scoreDisplay.textContent = `分數: ${score}`;
+            food = createFood(); // Generate new food
+            // Do not remove the tail, making the snake longer
+        } else {
+            // Remove the tail if no food was eaten
+            snake.pop();
+        }
+    }
+
+    function checkCollision(head) {
+        // Check Wall Collision
+        if (head.x < 0 || head.x >= GRID_COUNT || head.y < 0 || head.y >= GRID_COUNT) {
+            return true;
+        }
+        // Check Self Collision (start checking from the 2nd segment, index 1)
+        for (let i = 1; i < snake.length; i++) {
+            if (head.x === snake[i].x && head.y === snake[i].y) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function startGame() {
+        if (gameState === 'stopped' || gameState === 'gameover') {
+            gameState = 'playing';
+            statusDisplay.textContent = '遊戲中...';
+            startButton.style.display = 'none';
+            resetButton.style.display = 'block';
+
+            // Start the game loop
+            clearInterval(gameLoopInterval);
+            gameLoopInterval = setInterval(gameLoop, gameSpeed);
+        }
+    }
+
+    function gameOver() {
+        gameState = 'gameover';
+        clearInterval(gameLoopInterval);
+        statusDisplay.textContent = '遊戲結束';
+        
+        // Show message box
+        messageTitle.textContent = '遊戲結束！';
+        messageText.innerHTML = `您的最終分數是：<span class="text-yellow-400 text-2xl">${score}</span>`;
+        messageBox.style.display = 'flex';
+    }
+
+    function resetGame() {
+        gameState = 'stopped';
+        clearInterval(gameLoopInterval);
+        initializeGame();
+        startButton.style.display = 'block';
+        resetButton.style.display = 'none';
+        statusDisplay.textContent = '點擊開始';
+    }
+
+    function hideMessage() {
+        messageBox.style.display = 'none';
+    }
+
+    function gameLoop() {
+        if (gameState === 'playing') {
+            // Dynamic Speed Adjustment: Speed up every time the score increases
+            // Initial speed 150ms, max speed 80ms (at score 23)
+            const newSpeed = Math.max(80, 150 - (score * 3)); 
+            if (newSpeed !== gameSpeed) {
+                gameSpeed = newSpeed;
+                clearInterval(gameLoopInterval);
+                gameLoopInterval = setInterval(gameLoop, gameSpeed);
+            }
+
+            moveSnake();
+            drawGame();
+        }
+    }
+
+    // --- Input Handling ---
+
+    function changeDirection(dx, dy) {
+        // Prevent 180-degree turns (e.g., cannot go right if currently moving left)
+        const head = snake[0];
+        const second = snake[1];
+        if (head.x + dx === second.x && head.y + dy === second.y) {
+            return;
+        }
+        nextDirection = { x: dx, y: dy };
+
+        // Start the game immediately on the first direction input if stopped
+        if (gameState === 'stopped') {
+            startGame();
+        }
+    }
+
+    // Keyboard controls
+    document.addEventListener('keydown', (e) => {
+        if (gameState === 'gameover') return;
+        
+        switch (e.key) {
+            case 'ArrowUp':
+            case 'w':
+            case 'W':
+                changeDirection(0, -1);
+                break;
+            case 'ArrowDown':
+            case 's':
+            case 'S':
+                changeDirection(0, 1);
+                break;
+            case 'ArrowLeft':
+            case 'a':
+            case 'A':
+                changeDirection(-1, 0);
+                break;
+            case 'ArrowRight':
+            case 'd':
+            case 'D':
+                changeDirection(1, 0);
+                break;
+        }
+    });
+
+    // Touch/Swipe controls for mobile
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }
+    });
+
+    canvas.addEventListener('touchend', (e) => {
+        // Calculate the difference between touch start and end
+        if (e.changedTouches.length === 0) return;
+        
+        const touchEndX = e.changedTouches[0].clientX;
+        const touchEndY = e.changedTouches[0].clientY;
+
+        const dx = touchEndX - touchStartX;
+        const dy = touchEndY - touchStartY;
+
+        // Determine if it was a horizontal or vertical swipe
+        if (Math.abs(dx) > Math.abs(dy)) {
+            // Horizontal swipe
+            if (Math.abs(dx) > 20) { // Require a minimum movement threshold
+                changeDirection(dx > 0 ? 1 : -1, 0);
+            }
+        } else {
+            // Vertical swipe
+            if (Math.abs(dy) > 20) { // Require a minimum movement threshold
+                changeDirection(0, dy > 0 ? 1 : -1);
+            }
+        }
+    });
+
+
+    // --- Event Listeners and Initial Setup ---
+    startButton.addEventListener('click', startGame);
+    resetButton.addEventListener('click', () => {
+        hideMessage();
+        resetGame();
+        startGame(); // Start immediately after reset if the button is used
+    });
+    
+    // Adjust canvas size to fit container width but maintain aspect ratio (20x20 grid)
+    function resizeCanvas() {
+        const containerWidth = document.querySelector('.game-container').clientWidth - 40; // Minus padding
+        const newWidth = Math.floor(containerWidth / TILE_SIZE) * TILE_SIZE;
+        canvas.width = Math.min(newWidth, 400); // Cap at 400px maximum width
+        canvas.height = canvas.width;
+        // Redraw game after resize
+        drawGame();
+    }
+    
+    window.addEventListener('resize', resizeCanvas);
+    
+    // Initial setup when the page loads
+    window.onload = function() {
+        resizeCanvas();
+        initializeGame();
+    };
+
+</script>
+
+</body>
+</html>
